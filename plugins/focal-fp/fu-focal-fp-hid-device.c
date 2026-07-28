@@ -106,32 +106,48 @@ static gboolean
 fu_focal_fp_hid_device_check_cmd_crc(const guint8 *buf, gsize bufsz, guint8 cmd, GError **error)
 {
 	guint8 csum = 0;
-	guint8 csum_actual = 0;
+	guint8 csum_rsp = 0;
+	guint8 cmd_rsp = 0;
+	guint8 len_rsp = 0;
 
 	/* check was correct response */
-	if (buf[4] != cmd) {
+	if (!fu_memread_uint8_safe(buf, bufsz, 4, &cmd_rsp, error))
+		return FALSE;
+	if (cmd_rsp != cmd) {
 		g_set_error(error,
 			    FWUPD_ERROR,
 			    FWUPD_ERROR_INVALID_DATA,
 			    "got cmd 0x%02x, expected 0x%02x",
-			    buf[4],
+			    cmd_rsp,
 			    cmd);
 		return FALSE;
 	}
 
+	/* check length */
+	if (!fu_memread_uint8_safe(buf, bufsz, 3, &len_rsp, error))
+		return FALSE;
+	if (len_rsp == 0 || len_rsp >= bufsz) {
+		g_set_error(error,
+			    FWUPD_ERROR,
+			    FWUPD_ERROR_INVALID_DATA,
+			    "invalid response length 0x%02x",
+			    len_rsp);
+		return FALSE;
+	}
+
 	/* check crc */
-	if (!fu_memread_uint8_safe(buf, bufsz, buf[3], &csum, error))
+	if (!fu_memread_uint8_safe(buf, bufsz, len_rsp, &csum, error))
 		return FALSE;
-	if (!fu_xor8_safe(buf, bufsz, 0x1, buf[3] - 1, &csum_actual, error))
+	if (!fu_xor8_safe(buf, bufsz, 0x1, len_rsp - 1, &csum_rsp, error))
 		return FALSE;
-	csum_actual++;
-	if (csum != csum_actual) {
+	csum_rsp++;
+	if (csum != csum_rsp) {
 		g_set_error(error,
 			    FWUPD_ERROR,
 			    FWUPD_ERROR_INVALID_DATA,
 			    "got checksum 0x%02x, expected 0x%02x",
 			    csum,
-			    csum_actual);
+			    csum_rsp);
 		return FALSE;
 	}
 
